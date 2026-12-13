@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_provider.dart';
+import '../services/billing_service.dart';
 import '../theme/app_theme.dart';
 import 'pricing_screen.dart';
 import 'payment_history_screen.dart';
@@ -149,13 +150,21 @@ class ProfileScreen extends StatelessWidget {
                           color: Colors.white.withOpacity(0.2),
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: Text(
-                          user.isPremium ? 'Active' : '₹49/month',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
+                        child: ListenableBuilder(
+                          listenable: BillingService(),
+                          builder: (_, __) {
+                            final price = BillingService().formattedPrice;
+                            return Text(
+                              user.isPremium
+                                  ? 'Active'
+                                  : (price.isNotEmpty ? '$price/month' : 'Pro'),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            );
+                          },
                         ),
                       ),
                     ],
@@ -193,12 +202,20 @@ class ProfileScreen extends StatelessWidget {
                             ),
                           );
                         },
-                        child: const Text(
-                          'Upgrade to Pro for ₹49',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            fontSize: 14,
-                          ),
+                        child: ListenableBuilder(
+                          listenable: BillingService(),
+                          builder: (_, __) {
+                            final price = BillingService().formattedPrice;
+                            return Text(
+                              price.isNotEmpty
+                                  ? 'Upgrade to Pro for $price'
+                                  : 'Upgrade to Pro',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                              ),
+                            );
+                          },
                         ),
                       ),
                     ),
@@ -237,7 +254,9 @@ class ProfileScreen extends StatelessWidget {
                     }),
                 _MenuItemData(
                     icon: Icons.card_membership_outlined,
-                    title: 'Pricing Plans (₹49/month)',
+                    title: BillingService().formattedPrice.isNotEmpty
+                        ? 'Pricing Plans (${BillingService().formattedPrice}/month)'
+                        : 'Pricing Plans',
                     onTap: () {
                       Navigator.push(
                         context,

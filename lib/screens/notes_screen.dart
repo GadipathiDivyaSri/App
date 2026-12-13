@@ -7,6 +7,7 @@ import '../providers/app_provider.dart';
 import '../widgets/pro_feature_guard.dart';
 import '../widgets/pro_upgrade_dialog.dart';
 import '../widgets/premium_lock_banner.dart';
+import '../services/billing_service.dart';
 import '../theme/app_theme.dart';
 
 /// Journal / Notes Screen for WrindhaOS
@@ -115,9 +116,17 @@ class _NotesScreenState extends State<NotesScreen> {
           children: [
             // 1. Premium Lock Banner if Free
             if (!isPremium)
-              const PremiumLockBanner(
-                featureName: 'Journal / Notes',
-                description: 'You are currently viewing Journal / Notes in preview mode. Upgrade to Pro for ₹49/month to write, search, and store unlimited encrypted diary entries.',
+              ListenableBuilder(
+                listenable: BillingService(),
+                builder: (_, __) {
+                  final price = BillingService().formattedPrice;
+                  final priceSuffix = price.isNotEmpty ? ' for $price/month' : '';
+                  return PremiumLockBanner(
+                    featureName: 'Journal / Notes',
+                    description:
+                        'You are currently viewing Journal / Notes in preview mode. Upgrade to Pro$priceSuffix to write, search, and store unlimited encrypted diary entries.',
+                  );
+                },
               ),
 
             // 2. Search Bar

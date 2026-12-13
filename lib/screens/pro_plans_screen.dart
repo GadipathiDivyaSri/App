@@ -362,7 +362,7 @@ class _ProPlansScreenState extends State<ProPlansScreen> with WidgetsBindingObse
                             children: [
                               if (_billingService.formattedPrice.isNotEmpty)
                                 Text(
-                                  _billingService.formattedPrice,
+                                  '${_billingService.formattedPrice} / month',
                                   style: TextStyle(
                                     fontSize: 26,
                                     fontWeight: FontWeight.w900,
@@ -377,7 +377,7 @@ class _ProPlansScreenState extends State<ProPlansScreen> with WidgetsBindingObse
                                 )
                               else
                                 Text(
-                                  '₹49 / month',
+                                  'Pro / month',
                                   style: TextStyle(
                                     fontSize: 26,
                                     fontWeight: FontWeight.w900,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import '../services/billing_service.dart';
 import '../screens/pricing_screen.dart';
 
 void showUpgradeProModal(
@@ -48,13 +49,19 @@ void showUpgradeProModal(
           ),
           const SizedBox(height: 16),
 
-          Text(
-            'Upgrade to Pro for ₹49',
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              color: isDark ? Colors.white : const Color(0xFF1E293B),
-            ),
+          ListenableBuilder(
+            listenable: BillingService(),
+            builder: (_, __) {
+              final price = BillingService().formattedPrice;
+              return Text(
+                price.isNotEmpty ? 'Upgrade to Pro for $price' : 'Upgrade to Pro',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: isDark ? Colors.white : const Color(0xFF1E293B),
+                ),
+              );
+            },
           ),
           const SizedBox(height: 8),
 
@@ -114,13 +121,19 @@ void showUpgradeProModal(
                   ),
                 );
               },
-              child: const Text(
-                'Get Pro for ₹49/month',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
+              child: ListenableBuilder(
+                listenable: BillingService(),
+                builder: (_, __) {
+                  final price = BillingService().formattedPrice;
+                  return Text(
+                    price.isNotEmpty ? 'Get Pro for $price/month' : 'Get Pro',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  );
+                },
               ),
             ),
           ),

@@ -6,6 +6,7 @@ import '../models/models.dart';
 import '../widgets/pro_feature_guard.dart';
 import '../widgets/pro_upgrade_dialog.dart';
 import '../widgets/premium_lock_banner.dart';
+import '../services/billing_service.dart';
 import '../theme/app_theme.dart';
 
 import 'priority_matrix_screen.dart';
@@ -80,9 +81,17 @@ class _OrganizeMatrixScreenState extends State<OrganizeMatrixScreen> {
           children: [
             // Reusable Premium Lock Banner for Free users
             if (!isPremium)
-              const PremiumLockBanner(
-                featureName: 'Eisenhower Matrix',
-                description: 'You are currently viewing Eisenhower Matrix in preview mode. Upgrade to Pro for ₹49/month to manage all four priority quadrants with live scheduling.',
+              ListenableBuilder(
+                listenable: BillingService(),
+                builder: (_, __) {
+                  final price = BillingService().formattedPrice;
+                  final priceSuffix = price.isNotEmpty ? ' for $price/month' : '';
+                  return PremiumLockBanner(
+                    featureName: 'Eisenhower Matrix',
+                    description:
+                        'You are currently viewing Eisenhower Matrix in preview mode. Upgrade to Pro$priceSuffix to manage all four priority quadrants with live scheduling.',
+                  );
+                },
               ),
 
             const Text(
