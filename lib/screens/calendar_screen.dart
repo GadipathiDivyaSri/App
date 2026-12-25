@@ -2,10 +2,31 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../providers/app_provider.dart';
+import '../services/task_reminder_service.dart';
 import '../theme/app_theme.dart';
 
-class CalendarScreen extends StatelessWidget {
-  const CalendarScreen({super.key});
+class CalendarScreen extends StatefulWidget {
+  final DateTime? initialDate;
+  final String? highlightEventId;
+  const CalendarScreen({super.key, this.initialDate, this.highlightEventId});
+
+  @override
+  State<CalendarScreen> createState() => _CalendarScreenState();
+}
+
+class _CalendarScreenState extends State<CalendarScreen> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialDate != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          Provider.of<AppProvider>(context, listen: false)
+              .setSelectedDate(widget.initialDate!);
+        }
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -364,7 +385,9 @@ class CalendarScreen extends StatelessWidget {
         decoration: BoxDecoration(
           color: isDark ? const Color(0xFF1E1F2B) : Colors.white,
           borderRadius: BorderRadius.circular(16),
-          border: isDark ? Border.all(color: AppTheme.darkCardBorder) : null,
+          border: (widget.highlightEventId != null && widget.highlightEventId == event.id)
+              ? Border.all(color: const Color(0xFF0D5CE5), width: 2)
+              : (isDark ? Border.all(color: AppTheme.darkCardBorder) : null),
           boxShadow: [
             if (!isDark)
               BoxShadow(
@@ -646,12 +669,18 @@ class CalendarScreen extends StatelessWidget {
     );
   }
 
-  void _showEditEventDialog(BuildContext context, AppProvider provider, dynamic event) {
+  Future<void> _showEditEventDialog(BuildContext context, AppProvider provider, dynamic event) async {
     final titleCtrl = TextEditingController(text: event.title);
     final descCtrl = TextEditingController(text: event.description);
     final locationCtrl = TextEditingController(text: event.location);
     String type = event.type == 'Meeting' ? 'Meeting' : 'Task';
+    DateTime eventDate = event.startTime;
+    TimeOfDay startTod = TimeOfDay.fromDateTime(event.startTime);
+    TimeOfDay endTod = TimeOfDay.fromDateTime(event.endTime);
+    DateTime? customReminderAt = await TaskReminderService()
+        .getCustomReminder(ReminderModule.calendar, event.id as String);
 
+    if (!context.mounted) return;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -666,62 +695,161 @@ class CalendarScreen extends StatelessWidget {
             left: 20,
             right: 20,
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Edit Event', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 16),
-              TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Event Title', border: OutlineInputBorder())),
-              const SizedBox(height: 12),
-              TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Description', border: OutlineInputBorder())),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(controller: locationCtrl, decoration: const InputDecoration(labelText: 'Location', border: OutlineInputBorder())),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      value: type,
-                      decoration: const InputDecoration(
-                        labelText: 'Type',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: const [
-                        DropdownMenuItem(value: 'Meeting', child: Text('Meeting')),
-                        DropdownMenuItem(value: 'Task', child: Text('Task')),
-                      ],
-                      onChanged: (val) {
-                        if (val != null) setStateModal(() => type = val);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D5CE5)),
-                  onPressed: () {
-                    if (titleCtrl.text.trim().isNotEmpty) {
-                      provider.editCalendarEvent(
-                        event.id,
-                        titleCtrl.text.trim(),
-                        descCtrl.text.trim(),
-                        locationCtrl.text.trim(),
-                        type,
-                      );
-                      Navigator.pop(ctx);
-                    }
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Edit Event', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 16),
+                TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Event Title', border: OutlineInputBorder())),
+                const SizedBox(height: 12),
+                TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Description', border: OutlineInputBorder())),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.calendar_today_rounded, size: 16),
+                  label: Text('Date: ${DateFormat('EEE, MMM d, yyyy').format(eventDate)}'),
+                  onPressed: () async {
+                    final now = DateTime.now();
+                    final picked = await showDatePicker(
+                      context: ctx,
+                      initialDate: eventDate,
+                      firstDate: DateTime(2000),
+                      lastDate: DateTime(now.year + 50),
+                    );
+                    if (picked != null) setStateModal(() => eventDate = picked);
                   },
-                  child: const Text('Save Changes', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                 ),
-              ),
-            ],
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.access_time_rounded, size: 16),
+                        label: Text('Start: ${startTod.format(ctx)}', style: const TextStyle(fontSize: 12)),
+                        onPressed: () async {
+                          final picked = await showTimePicker(context: ctx, initialTime: startTod);
+                          if (picked != null) setStateModal(() => startTod = picked);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.access_time_filled_rounded, size: 16),
+                        label: Text('End: ${endTod.format(ctx)}', style: const TextStyle(fontSize: 12)),
+                        onPressed: () async {
+                          final picked = await showTimePicker(context: ctx, initialTime: endTod);
+                          if (picked != null) setStateModal(() => endTod = picked);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.notifications_active_outlined, size: 16),
+                        label: Text(
+                          customReminderAt != null
+                              ? 'Alert: ${DateFormat('MMM d, h:mm a').format(customReminderAt!)}'
+                              : 'Custom Reminder (Optional)',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        onPressed: () async {
+                          final now = DateTime.now();
+                          final base = customReminderAt ?? now.add(const Duration(minutes: 10));
+                          final pickedDate = await showDatePicker(
+                            context: ctx,
+                            initialDate: base.isBefore(now) ? now : base,
+                            firstDate: DateTime(now.year, now.month, now.day),
+                            lastDate: now.add(const Duration(days: 365 * 5)),
+                          );
+                          if (pickedDate == null || !ctx.mounted) return;
+                          final pickedTime = await showTimePicker(
+                            context: ctx,
+                            initialTime: TimeOfDay.fromDateTime(base),
+                          );
+                          if (pickedTime == null) return;
+                          setStateModal(() {
+                            customReminderAt = DateTime(
+                              pickedDate.year,
+                              pickedDate.month,
+                              pickedDate.day,
+                              pickedTime.hour,
+                              pickedTime.minute,
+                            );
+                          });
+                        },
+                      ),
+                    ),
+                    if (customReminderAt != null)
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        onPressed: () => setStateModal(() => customReminderAt = null),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(controller: locationCtrl, decoration: const InputDecoration(labelText: 'Location', border: OutlineInputBorder())),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        value: type,
+                        decoration: const InputDecoration(
+                          labelText: 'Type',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: 'Meeting', child: Text('Meeting')),
+                          DropdownMenuItem(value: 'Task', child: Text('Task')),
+                        ],
+                        onChanged: (val) {
+                          if (val != null) setStateModal(() => type = val);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0D5CE5)),
+                    onPressed: () {
+                      if (titleCtrl.text.trim().isNotEmpty) {
+                        final newStart = DateTime(eventDate.year, eventDate.month, eventDate.day, startTod.hour, startTod.minute);
+                        var newEnd = DateTime(eventDate.year, eventDate.month, eventDate.day, endTod.hour, endTod.minute);
+                        if (!newEnd.isAfter(newStart)) {
+                          newEnd = newStart.add(const Duration(hours: 1));
+                        }
+                        provider.editCalendarEvent(
+                          event.id,
+                          titleCtrl.text.trim(),
+                          descCtrl.text.trim(),
+                          locationCtrl.text.trim(),
+                          type,
+                          newStart,
+                          newEnd,
+                          customReminderAt,
+                          true,
+                        );
+                        Navigator.pop(ctx);
+                      }
+                    },
+                    child: const Text('Save Changes', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -740,6 +868,7 @@ class CalendarScreen extends StatelessWidget {
     String type = 'Task';
     TimeOfDay preferredStartTime = const TimeOfDay(hour: 9, minute: 0);
     TimeOfDay preferredEndTime = const TimeOfDay(hour: 10, minute: 30);
+    DateTime? customReminderAt;
 
     showModalBottomSheet(
       context: context,
@@ -887,7 +1016,54 @@ class CalendarScreen extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.notifications_active_outlined, size: 16),
+                          label: Text(
+                            customReminderAt != null
+                                ? 'Alert: ${DateFormat('MMM d, h:mm a').format(customReminderAt!)}'
+                                : 'Custom Reminder (Optional)',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          onPressed: () async {
+                            final now = DateTime.now();
+                            final base = customReminderAt ?? now.add(const Duration(minutes: 10));
+                            final pickedDate = await showDatePicker(
+                              context: ctx,
+                              initialDate: base.isBefore(now) ? now : base,
+                              firstDate: DateTime(now.year, now.month, now.day),
+                              lastDate: now.add(const Duration(days: 365 * 5)),
+                            );
+                            if (pickedDate == null || !ctx.mounted) return;
+                            final pickedTime = await showTimePicker(
+                              context: ctx,
+                              initialTime: TimeOfDay.fromDateTime(base),
+                            );
+                            if (pickedTime == null) return;
+                            setStateModal(() {
+                              customReminderAt = DateTime(
+                                pickedDate.year,
+                                pickedDate.month,
+                                pickedDate.day,
+                                pickedTime.hour,
+                                pickedTime.minute,
+                              );
+                            });
+                          },
+                        ),
+                      ),
+                      if (customReminderAt != null)
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          onPressed: () => setStateModal(() => customReminderAt = null),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
                   SizedBox(
                     width: double.infinity,
                     height: 50,
@@ -914,6 +1090,7 @@ class CalendarScreen extends StatelessWidget {
                           preferredEndTime,
                           locationCtrl.text.trim(),
                           type,
+                          customReminderAt: customReminderAt,
                         );
                         Navigator.pop(ctx);
                         ScaffoldMessenger.of(context).showSnackBar(

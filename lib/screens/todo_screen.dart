@@ -1,12 +1,103 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_provider.dart';
+import '../services/notification_service.dart';
+import '../services/task_reminder_service.dart';
 import '../theme/app_theme.dart';
 
 class TodoScreen extends StatelessWidget {
   final VoidCallback? onNavigateToHome;
+  final String? highlightTaskId;
 
-  const TodoScreen({super.key, this.onNavigateToHome});
+  const TodoScreen({super.key, this.onNavigateToHome, this.highlightTaskId});
+
+  String _formatTimeOfDay(TimeOfDay time) {
+    final hour = time.hourOfPeriod == 0 ? 12 : time.hourOfPeriod;
+    final minute = time.minute.toString().padLeft(2, '0');
+    final period = time.period == DayPeriod.am ? 'AM' : 'PM';
+    return '$hour:$minute $period';
+  }
+
+  String _formatDeadlineLabel(DateTime dt) {
+    return 'Due ${DateFormat('MMM d, h:mm a').format(dt)}';
+  }
+
+  Future<DateTime?> _pickDateTime(
+    BuildContext ctx, {
+    DateTime? initial,
+    required bool allowPastDay,
+  }) async {
+    final now = DateTime.now();
+    final base = initial != null && !initial.isBefore(now)
+        ? initial
+        : now.add(const Duration(hours: 2));
+    final firstDate =
+        allowPastDay ? now.subtract(const Duration(days: 1)) : DateTime(now.year, now.month, now.day);
+    final pickedDate = await showDatePicker(
+      context: ctx,
+      initialDate: base.isBefore(firstDate) ? firstDate : base,
+      firstDate: firstDate,
+      lastDate: now.add(const Duration(days: 365 * 5)),
+    );
+    if (pickedDate == null || !ctx.mounted) return null;
+    final pickedTime = await showTimePicker(
+      context: ctx,
+      initialTime: TimeOfDay.fromDateTime(initial ?? base),
+    );
+    if (pickedTime == null) return null;
+    return DateTime(
+      pickedDate.year,
+      pickedDate.month,
+      pickedDate.day,
+      pickedTime.hour,
+      pickedTime.minute,
+    );
+  }
+
+  Future<void> _notifyIfAlarmRestricted(BuildContext context) async {
+    final notif = NotificationService();
+    final enabled = await notif.areNotificationsEnabled();
+    final exact = await notif.canScheduleExactAlarms();
+    if (!context.mounted) return;
+    if (!enabled) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            'Notifications are disabled in Android settings. Enable them to receive reminders.',
+          ),
+          backgroundColor: Colors.orange.shade800,
+          action: SnackBarAction(
+            label: 'Enable',
+            textColor: Colors.white,
+            onPressed: () => notif.openSystemNotificationSettings(),
+          ),
+        ),
+      );
+    } else if (!exact) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            'Reminder saved (approximate timing). Allow exact alarms for on-the-minute delivery.',
+          ),
+          backgroundColor: const Color(0xFF0D5CE5),
+          action: SnackBarAction(
+            label: 'Allow',
+            textColor: Colors.white,
+            onPressed: () => notif.requestExactAlarmPermissionIfNeeded(),
+          ),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Reminder scheduled with Android notifications.'),
+          backgroundColor: Color(0xFF10B981),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -89,6 +180,9 @@ class TodoScreen extends StatelessWidget {
 
   Widget _buildTaskCard(BuildContext context, AppProvider provider, dynamic task) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final DateTime? deadline = TaskReminderService.resolveTaskDeadline(task);
+    final isHighlighted =
+        highlightTaskId != null && highlightTaskId == task.id;
 
     return Dismissible(
       key: Key(task.id),
@@ -115,9 +209,12 @@ class TodoScreen extends StatelessWidget {
               : (isDark ? const Color(0xFF1E1F2B) : Colors.white),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: task.isCompleted
-                ? Colors.transparent
-                : (isDark ? Colors.white10 : const Color(0xFFE2E8F0)),
+            color: isHighlighted
+                ? const Color(0xFF0D5CE5)
+                : (task.isCompleted
+                    ? Colors.transparent
+                    : (isDark ? Colors.white10 : const Color(0xFFE2E8F0))),
+            width: isHighlighted ? 2 : 1,
           ),
           boxShadow: [
             if (!task.isCompleted && !isDark)
@@ -172,15 +269,73 @@ class TodoScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    task.category,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: task.isCompleted
-                          ? const Color(0xFFCBD5E1)
-                          : const Color(0xFF64748B),
-                    ),
+                  FutureBuilder<DateTime?>(
+                    future: task.isCompleted
+                        ? Future.value(null)
+                        : TaskReminderService()
+                            .getCustomReminder(ReminderModule.todo, task.id as String),
+                    builder: (context, snap) {
+                      final customReminder = snap.data;
+                      return Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            task.category,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: task.isCompleted
+                                  ? const Color(0xFFCBD5E1)
+                                  : const Color(0xFF64748B),
+                            ),
+                          ),
+                          if (deadline != null && !task.isCompleted)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.event_rounded,
+                                  size: 13,
+                                  color: Color(0xFFE87552),
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  DateFormat('MMM d, h:mm a').format(deadline),
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFFE87552),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          if (customReminder != null &&
+                              customReminder.isAfter(DateTime.now()) &&
+                              !task.isCompleted)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.notifications_active_rounded,
+                                  size: 13,
+                                  color: Color(0xFF0D5CE5),
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  DateFormat('MMM d, h:mm a').format(customReminder),
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF0D5CE5),
+                                  ),
+                                ),
+                              ],
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 ],
               ),
@@ -249,40 +404,154 @@ class TodoScreen extends StatelessWidget {
     );
   }
 
-  void _showEditTaskDialog(BuildContext context, AppProvider provider, dynamic task) {
+  Future<void> _showEditTaskDialog(
+    BuildContext context,
+    AppProvider provider,
+    dynamic task,
+  ) async {
     final titleCtrl = TextEditingController(text: task.title as String);
+    DateTime? selectedDeadline = TaskReminderService.resolveTaskDeadline(task);
+    DateTime? selectedCustomReminder = await TaskReminderService()
+        .getCustomReminder(ReminderModule.todo, task.id as String);
+
+    if (!context.mounted) return;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Edit Task', style: TextStyle(fontWeight: FontWeight.bold)),
-        content: TextField(
-          controller: titleCtrl,
-          decoration: const InputDecoration(labelText: 'Task Title', border: OutlineInputBorder()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              FocusScope.of(ctx).unfocus();
-              Navigator.pop(ctx);
-            },
-            child: const Text('Cancel'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setStateDialog) => AlertDialog(
+          title: const Text('Edit Task', style: TextStyle(fontWeight: FontWeight.bold)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: titleCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Task Title',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.event_rounded, size: 16),
+                        label: Text(
+                          selectedDeadline != null
+                              ? 'Due: ${DateFormat('MMM d, h:mm a').format(selectedDeadline!)}'
+                              : 'Set Deadline (Optional)',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        onPressed: () async {
+                          final picked = await _pickDateTime(
+                            ctx,
+                            initial: selectedDeadline,
+                            allowPastDay: true,
+                          );
+                          if (picked != null) {
+                            setStateDialog(() => selectedDeadline = picked);
+                          }
+                        },
+                      ),
+                    ),
+                    if (selectedDeadline != null)
+                      IconButton(
+                        tooltip: 'Clear deadline',
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        onPressed: () =>
+                            setStateDialog(() => selectedDeadline = null),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.notifications_active_outlined, size: 16),
+                        label: Text(
+                          selectedCustomReminder != null
+                              ? 'Remind: ${DateFormat('MMM d, h:mm a').format(selectedCustomReminder!)}'
+                              : 'Custom Reminder (Optional)',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        onPressed: () async {
+                          final picked = await _pickDateTime(
+                            ctx,
+                            initial: selectedCustomReminder ??
+                                DateTime.now().add(const Duration(minutes: 10)),
+                            allowPastDay: false,
+                          );
+                          if (picked != null) {
+                            setStateDialog(() => selectedCustomReminder = picked);
+                          }
+                        },
+                      ),
+                    ),
+                    if (selectedCustomReminder != null)
+                      IconButton(
+                        tooltip: 'Clear custom reminder',
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        onPressed: () =>
+                            setStateDialog(() => selectedCustomReminder = null),
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
-          ElevatedButton(
-            onPressed: () {
-              FocusScope.of(ctx).unfocus();
-              if (titleCtrl.text.trim().isNotEmpty) {
-                provider.editTodoTask(
-                  task.id as String,
-                  titleCtrl.text.trim(),
-                  task.priority as int? ?? 1,
-                  task.category as String? ?? 'To-Do',
-                );
+          actions: [
+            TextButton(
+              onPressed: () {
+                FocusScope.of(ctx).unfocus();
                 Navigator.pop(ctx);
-              }
-            },
-            child: const Text('Save'),
-          ),
-        ],
+              },
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                FocusScope.of(ctx).unfocus();
+                if (titleCtrl.text.trim().isNotEmpty) {
+                  final hasReminder =
+                      selectedDeadline != null || selectedCustomReminder != null;
+                  if (selectedDeadline != null) {
+                    final dt = selectedDeadline!;
+                    provider.editTodoTask(
+                      task.id as String,
+                      titleCtrl.text.trim(),
+                      task.priority as int? ?? 1,
+                      task.category as String? ?? 'To-Do',
+                      dueDate: dt,
+                      dueTime: _formatTimeOfDay(TimeOfDay.fromDateTime(dt)),
+                      dueDateLabel: _formatDeadlineLabel(dt),
+                      customReminderAt: selectedCustomReminder,
+                      updateCustomReminder: true,
+                    );
+                  } else {
+                    provider.editTodoTask(
+                      task.id as String,
+                      titleCtrl.text.trim(),
+                      task.priority as int? ?? 1,
+                      task.category as String? ?? 'To-Do',
+                      dueTime: '',
+                      dueDateLabel: 'No Deadline',
+                      customReminderAt: selectedCustomReminder,
+                      updateCustomReminder: true,
+                    );
+                  }
+                  Navigator.pop(ctx);
+                  if (hasReminder && context.mounted) {
+                    await _notifyIfAlarmRestricted(context);
+                  }
+                }
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -290,6 +559,8 @@ class TodoScreen extends StatelessWidget {
   void _showAddTaskDialog(BuildContext context) {
     final titleController = TextEditingController();
     String category = 'To-Do';
+    DateTime? selectedDeadline;
+    DateTime? selectedCustomReminder;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     showModalBottomSheet(
@@ -309,96 +580,204 @@ class TodoScreen extends StatelessWidget {
                 left: 20,
                 right: 20,
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Add New Task',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : AppTheme.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: titleController,
-                    autofocus: true,
-                    style: TextStyle(color: isDark ? Colors.white : AppTheme.textPrimary),
-                    decoration: InputDecoration(
-                      hintText: 'Task Title',
-                      hintStyle: TextStyle(color: isDark ? Colors.white60 : Colors.black45),
-                      filled: true,
-                      fillColor: isDark ? const Color(0xFF1E2235) : const Color(0xFFF1F5F9),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide.none,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Add New Task',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : AppTheme.textPrimary,
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
-                    value: category,
-                    dropdownColor: isDark ? AppTheme.darkCardBg : Colors.white,
-                    decoration: const InputDecoration(
-                      labelText: 'Category',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: const [
-                      DropdownMenuItem(
-                          value: 'To-Do',
-                          child: Text('To-Do')),
-                      DropdownMenuItem(
-                          value: 'General',
-                          child: Text('General')),
-                      DropdownMenuItem(
-                          value: 'Career Roadmap',
-                          child: Text('Career Roadmap')),
-                      DropdownMenuItem(
-                          value: 'Studies', child: Text('Studies')),
-                      DropdownMenuItem(
-                          value: 'Personal Growth',
-                          child: Text('Personal Growth')),
-                    ],
-                    onChanged: (val) {
-                      if (val != null) setState(() => category = val);
-                    },
-                  ),
-                  const SizedBox(height: 24),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF0D5CE5),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: titleController,
+                      autofocus: true,
+                      style: TextStyle(color: isDark ? Colors.white : AppTheme.textPrimary),
+                      decoration: InputDecoration(
+                        hintText: 'Task Title',
+                        hintStyle: TextStyle(color: isDark ? Colors.white60 : Colors.black45),
+                        filled: true,
+                        fillColor: isDark ? const Color(0xFF1E2235) : const Color(0xFFF1F5F9),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide.none,
                         ),
                       ),
-                      onPressed: () {
-                        FocusScope.of(ctx).unfocus();
-                        if (titleController.text.trim().isNotEmpty) {
-                          Provider.of<AppProvider>(context, listen: false)
-                              .addTodoTask(
-                            titleController.text.trim(),
-                            category,
-                            'Active',
-                          );
-                          Navigator.pop(ctx);
-                        }
+                    ),
+                    const SizedBox(height: 16),
+                    DropdownButtonFormField<String>(
+                      value: category,
+                      dropdownColor: isDark ? AppTheme.darkCardBg : Colors.white,
+                      decoration: const InputDecoration(
+                        labelText: 'Category',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: const [
+                        DropdownMenuItem(value: 'To-Do', child: Text('To-Do')),
+                        DropdownMenuItem(value: 'General', child: Text('General')),
+                        DropdownMenuItem(value: 'Career Roadmap', child: Text('Career Roadmap')),
+                        DropdownMenuItem(value: 'Studies', child: Text('Studies')),
+                        DropdownMenuItem(value: 'Personal Growth', child: Text('Personal Growth')),
+                      ],
+                      onChanged: (val) {
+                        if (val != null) setState(() => category = val);
                       },
-                      child: const Text(
-                        'Save Task',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            icon: const Icon(Icons.event_rounded, size: 18),
+                            label: Text(
+                              selectedDeadline != null
+                                  ? 'Deadline: ${DateFormat('MMM d, h:mm a').format(selectedDeadline!)}'
+                                  : 'Add Deadline (Optional)',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed: () async {
+                              final picked = await _pickDateTime(
+                                ctx,
+                                initial: selectedDeadline ??
+                                    DateTime.now().add(const Duration(hours: 2)),
+                                allowPastDay: false,
+                              );
+                              if (picked != null) {
+                                setState(() => selectedDeadline = picked);
+                              }
+                            },
+                          ),
+                        ),
+                        if (selectedDeadline != null)
+                          IconButton(
+                            tooltip: 'Remove deadline',
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () =>
+                                setState(() => selectedDeadline = null),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            icon: const Icon(Icons.alarm_add_rounded, size: 18),
+                            label: Text(
+                              selectedCustomReminder != null
+                                  ? 'Custom Alert: ${DateFormat('MMM d, h:mm a').format(selectedCustomReminder!)}'
+                                  : 'Custom Reminder Time (Optional)',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed: () async {
+                              final picked = await _pickDateTime(
+                                ctx,
+                                initial: selectedCustomReminder ??
+                                    DateTime.now().add(const Duration(minutes: 10)),
+                                allowPastDay: false,
+                              );
+                              if (picked != null) {
+                                setState(() => selectedCustomReminder = picked);
+                              }
+                            },
+                          ),
+                        ),
+                        if (selectedCustomReminder != null)
+                          IconButton(
+                            tooltip: 'Remove custom reminder',
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () =>
+                                setState(() => selectedCustomReminder = null),
+                          ),
+                      ],
+                    ),
+                    if (selectedDeadline != null || selectedCustomReminder != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6, left: 4),
+                        child: Text(
+                          selectedDeadline != null && selectedCustomReminder != null
+                              ? 'Alerts will fire at your custom time plus 1h & 30m before deadline (deduplicated).'
+                              : (selectedDeadline != null
+                                  ? 'Smart reminders will fire 1 hour & 30 minutes before deadline.'
+                                  : 'An alert will fire at your exact custom reminder time.'),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: isDark ? AppTheme.darkTextSecondary : AppTheme.textSecondary,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 50,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF0D5CE5),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        onPressed: () async {
+                          FocusScope.of(ctx).unfocus();
+                          if (titleController.text.trim().isNotEmpty) {
+                            final hasReminder =
+                                selectedDeadline != null || selectedCustomReminder != null;
+                            if (selectedDeadline != null) {
+                              final dt = selectedDeadline!;
+                              Provider.of<AppProvider>(context, listen: false)
+                                  .addTodoTask(
+                                titleController.text.trim(),
+                                category,
+                                _formatDeadlineLabel(dt),
+                                dueDate: dt,
+                                dueTime: _formatTimeOfDay(TimeOfDay.fromDateTime(dt)),
+                                customReminderAt: selectedCustomReminder,
+                              );
+                            } else {
+                              Provider.of<AppProvider>(context, listen: false)
+                                  .addTodoTask(
+                                titleController.text.trim(),
+                                category,
+                                'No Deadline',
+                                dueTime: '',
+                                customReminderAt: selectedCustomReminder,
+                              );
+                            }
+                            Navigator.pop(ctx);
+                            if (hasReminder && context.mounted) {
+                              await _notifyIfAlarmRestricted(context);
+                            }
+                          }
+                        },
+                        child: const Text(
+                          'Save Task',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             );
           },

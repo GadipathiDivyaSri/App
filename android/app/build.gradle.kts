@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("kotlin-android")
+    id("com.google.gms.google-services")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
@@ -28,6 +29,7 @@ android {
     ndkVersion = "27.0.12077973"
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -63,6 +65,10 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
 
@@ -73,6 +79,10 @@ android {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
 }
 
 
@@ -194,7 +204,9 @@ afterEvaluate {
     // Only finalize assembleRelease with bundleRelease when building a single universal APK, NOT split-per-abi
     val isSplitPerAbi = project.findProperty("split-per-abi")?.toString()?.toBoolean() == true ||
         gradle.startParameter.taskNames.any { it.contains("split", ignoreCase = true) }
-    if (!isSplitPerAbi) {
+    val skipReleaseUpload = System.getenv("DISABLE_RELEASE_UPLOAD") == "true" ||
+        project.findProperty("skipReleaseUpload")?.toString()?.toBoolean() == true
+    if (!isSplitPerAbi && !skipReleaseUpload) {
         tasks.findByName("assembleRelease")?.finalizedBy("bundleRelease")
     }
 

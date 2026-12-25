@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../models/models.dart';
 import '../providers/app_provider.dart';
+import '../services/task_reminder_service.dart';
 import '../widgets/pro_upgrade_dialog.dart';
 import '../widgets/premium_lock_banner.dart';
 import '../widgets/upgrade_pro_modal.dart';
@@ -18,7 +19,8 @@ import 'subject_planner_screen.dart';
 /// - Assignments, Exams & Study Tasks
 /// - Live progress calculations
 class StudiesScreen extends StatefulWidget {
-  const StudiesScreen({super.key});
+  final String? highlightStudyItemId;
+  const StudiesScreen({super.key, this.highlightStudyItemId});
 
   @override
   State<StudiesScreen> createState() => _StudiesScreenState();
@@ -411,6 +413,8 @@ class _StudiesScreenState extends State<StudiesScreen> {
                 children: filteredItems.map((item) {
                   final isOverdue = !item.isCompleted && item.dueDate.isBefore(now);
                   final isDueSoon = !item.isCompleted && item.dueDate.difference(now).inDays <= 2;
+                  final isHighlighted = widget.highlightStudyItemId != null &&
+                      widget.highlightStudyItemId == item.id;
 
                   return Container(
                     margin: const EdgeInsets.only(bottom: 10),
@@ -419,9 +423,12 @@ class _StudiesScreenState extends State<StudiesScreen> {
                       color: cardBg,
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
-                        color: isOverdue
-                            ? Colors.redAccent.withOpacity(0.5)
-                            : (isDark ? AppTheme.darkCardBorder : AppTheme.borderLight),
+                        color: isHighlighted
+                            ? const Color(0xFF0D5CE5)
+                            : (isOverdue
+                                ? Colors.redAccent.withOpacity(0.5)
+                                : (isDark ? AppTheme.darkCardBorder : AppTheme.borderLight)),
+                        width: isHighlighted ? 2 : 1,
                       ),
                     ),
                     child: Row(
@@ -463,18 +470,30 @@ class _StudiesScreenState extends State<StudiesScreen> {
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  Text(
-                                    '${item.subjectName} • Due ${DateFormat('MMM d, h:mm a').format(item.dueDate)}',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: isOverdue ? Colors.redAccent : (isDueSoon ? const Color(0xFFF59E0B) : textSecondary),
-                                      fontWeight: isOverdue ? FontWeight.bold : FontWeight.normal,
+                                  Flexible(
+                                    child: Text(
+                                      '${item.subjectName} • Due ${DateFormat('MMM d, h:mm a').format(item.dueDate.toLocal())}',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: isOverdue ? Colors.redAccent : (isDueSoon ? const Color(0xFFF59E0B) : textSecondary),
+                                        fontWeight: isOverdue ? FontWeight.bold : FontWeight.normal,
+                                      ),
                                     ),
                                   ),
+                                  if (!item.isCompleted && item.dueDate.isAfter(now)) ...[
+                                    const SizedBox(width: 4),
+                                    const Icon(Icons.alarm_rounded, size: 13, color: Color(0xFF0D5CE5)),
+                                  ],
                                 ],
                               ),
                             ],
                           ),
+                        ),
+                        IconButton(
+                          tooltip: 'Edit item & reminder',
+                          icon: Icon(Icons.edit_outlined, size: 18, color: textSecondary),
+                          onPressed: () => _showEditStudyItemDialog(context, subjects, item),
                         ),
                         IconButton(
                           icon: Icon(Icons.delete_outline_rounded, size: 18, color: textSecondary),
@@ -546,94 +565,156 @@ class _StudiesScreenState extends State<StudiesScreen> {
     String type = 'ASSIGNMENT';
     String selectedSubId = subjects.first.id;
     DateTime dueDate = DateTime.now().add(const Duration(days: 3));
+    DateTime? customReminderAt;
 
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) => AlertDialog(
           title: const Text('Add Study Item', style: TextStyle(fontWeight: FontWeight.w800)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleCtrl,
-                autofocus: true,
-                decoration: const InputDecoration(labelText: 'Title / Description', border: OutlineInputBorder()),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                value: selectedSubId,
-                decoration: const InputDecoration(labelText: 'Subject', border: OutlineInputBorder()),
-                items: subjects.map((s) => DropdownMenuItem(value: s.id, child: Text(s.name))).toList(),
-                onChanged: (val) {
-                  if (val != null) setDlgState(() => selectedSubId = val);
-                },
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                value: type,
-                decoration: const InputDecoration(labelText: 'Type', border: OutlineInputBorder()),
-                items: const [
-                  DropdownMenuItem(value: 'ASSIGNMENT', child: Text('Assignment / Project')),
-                  DropdownMenuItem(value: 'EXAM', child: Text('Exam / Quiz / Test')),
-                  DropdownMenuItem(value: 'TASK', child: Text('Study Task / Revision')),
-                ],
-                onChanged: (val) {
-                  if (val != null) setDlgState(() => type = val);
-                },
-              ),
-              const SizedBox(height: 12),
-              // Due Date & Time Picker Selector
-              InkWell(
-                onTap: () async {
-                  final pickedDate = await showDatePicker(
-                    context: context,
-                    initialDate: dueDate,
-                    firstDate: DateTime.now().subtract(const Duration(days: 30)),
-                    lastDate: DateTime.now().add(const Duration(days: 365)),
-                  );
-                  if (pickedDate != null) {
-                    if (!context.mounted) return;
-                    final pickedTime = await showTimePicker(
-                      context: context,
-                      initialTime: TimeOfDay.fromDateTime(dueDate),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: titleCtrl,
+                  autofocus: true,
+                  decoration: const InputDecoration(labelText: 'Title / Description', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: selectedSubId,
+                  decoration: const InputDecoration(labelText: 'Subject', border: OutlineInputBorder()),
+                  items: subjects.map((s) => DropdownMenuItem(value: s.id, child: Text(s.name))).toList(),
+                  onChanged: (val) {
+                    if (val != null) setDlgState(() => selectedSubId = val);
+                  },
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: type,
+                  decoration: const InputDecoration(labelText: 'Type', border: OutlineInputBorder()),
+                  items: const [
+                    DropdownMenuItem(value: 'ASSIGNMENT', child: Text('Assignment / Project')),
+                    DropdownMenuItem(value: 'EXAM', child: Text('Exam / Quiz / Test')),
+                    DropdownMenuItem(value: 'TASK', child: Text('Study Task / Revision')),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) setDlgState(() => type = val);
+                  },
+                ),
+                const SizedBox(height: 12),
+                InkWell(
+                  onTap: () async {
+                    final now = DateTime.now();
+                    final first = now.subtract(const Duration(days: 30));
+                    final last = now.add(const Duration(days: 365 * 2));
+                    final init = dueDate.isBefore(first) ? now : (dueDate.isAfter(last) ? now : dueDate);
+                    final pickedDate = await showDatePicker(
+                      context: ctx,
+                      initialDate: init,
+                      firstDate: first,
+                      lastDate: last,
                     );
-                    setDlgState(() {
-                      dueDate = DateTime(
-                        pickedDate.year,
-                        pickedDate.month,
-                        pickedDate.day,
-                        pickedTime?.hour ?? dueDate.hour,
-                        pickedTime?.minute ?? dueDate.minute,
+                    if (pickedDate != null && ctx.mounted) {
+                      final pickedTime = await showTimePicker(
+                        context: ctx,
+                        initialTime: TimeOfDay.fromDateTime(dueDate),
                       );
-                    });
-                  }
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: Colors.grey.shade400),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.event_available_rounded, size: 20, color: Color(0xFF0D5CE5)),
-                          const SizedBox(width: 8),
-                          Text(
-                            DateFormat('MMM d, yyyy • h:mm a').format(dueDate),
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                      setDlgState(() {
+                        dueDate = DateTime(
+                          pickedDate.year,
+                          pickedDate.month,
+                          pickedDate.day,
+                          pickedTime?.hour ?? dueDate.hour,
+                          pickedTime?.minute ?? dueDate.minute,
+                        );
+                      });
+                    }
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: Colors.grey.shade400),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Flexible(
+                          child: Row(
+                            children: [
+                              const Icon(Icons.event_available_rounded, size: 20, color: Color(0xFF0D5CE5)),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  DateFormat('MMM d, yyyy • h:mm a').format(dueDate),
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                      const Icon(Icons.arrow_drop_down_rounded),
-                    ],
+                        ),
+                        const Icon(Icons.arrow_drop_down_rounded),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.notifications_active_outlined, size: 16),
+                        label: Text(
+                          customReminderAt != null
+                              ? 'Alert: ${DateFormat('MMM d, h:mm a').format(customReminderAt!)}'
+                              : 'Custom Alert (Optional)',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        onPressed: () async {
+                          final now = DateTime.now();
+                          final base = customReminderAt ?? now.add(const Duration(minutes: 10));
+                          final pickedDate = await showDatePicker(
+                            context: ctx,
+                            initialDate: base.isBefore(now) ? now : base,
+                            firstDate: DateTime(now.year, now.month, now.day),
+                            lastDate: now.add(const Duration(days: 365 * 2)),
+                          );
+                          if (pickedDate == null || !ctx.mounted) return;
+                          final pickedTime = await showTimePicker(
+                            context: ctx,
+                            initialTime: TimeOfDay.fromDateTime(base),
+                          );
+                          if (pickedTime == null) return;
+                          setDlgState(() {
+                            customReminderAt = DateTime(
+                              pickedDate.year,
+                              pickedDate.month,
+                              pickedDate.day,
+                              pickedTime.hour,
+                              pickedTime.minute,
+                            );
+                          });
+                        },
+                      ),
+                    ),
+                    if (customReminderAt != null)
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        onPressed: () => setDlgState(() => customReminderAt = null),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Smart reminders are automatically scheduled 1 hour & 30 minutes before the due time.',
+                  style: TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
@@ -652,11 +733,175 @@ class _StudiesScreenState extends State<StudiesScreen> {
                       type: type,
                       dueDate: dueDate,
                     ),
+                    customReminderAt: customReminderAt,
                   );
                   Navigator.pop(ctx);
                 }
               },
               child: const Text('Add Item'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showEditStudyItemDialog(
+    BuildContext context,
+    List<StudySubject> subjects,
+    StudyItem item,
+  ) async {
+    final titleCtrl = TextEditingController(text: item.title);
+    String type = item.type.toUpperCase();
+    if (!['ASSIGNMENT', 'EXAM', 'TASK'].contains(type)) type = 'ASSIGNMENT';
+    String selectedSubId = subjects.any((s) => s.id == item.subjectId)
+        ? item.subjectId
+        : (subjects.isNotEmpty ? subjects.first.id : item.subjectId);
+    DateTime dueDate = item.dueDate.isUtc ? item.dueDate.toLocal() : item.dueDate;
+    DateTime? customReminderAt = await TaskReminderService()
+        .getCustomReminder(ReminderModule.studies, item.id);
+
+    if (!context.mounted) return;
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: const Text('Edit Study Item', style: TextStyle(fontWeight: FontWeight.w800)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: titleCtrl,
+                  decoration: const InputDecoration(labelText: 'Title', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 12),
+                if (subjects.isNotEmpty)
+                  DropdownButtonFormField<String>(
+                    value: selectedSubId,
+                    decoration: const InputDecoration(labelText: 'Subject', border: OutlineInputBorder()),
+                    items: subjects.map((s) => DropdownMenuItem(value: s.id, child: Text(s.name))).toList(),
+                    onChanged: (val) {
+                      if (val != null) setDlgState(() => selectedSubId = val);
+                    },
+                  ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: type,
+                  decoration: const InputDecoration(labelText: 'Type', border: OutlineInputBorder()),
+                  items: const [
+                    DropdownMenuItem(value: 'ASSIGNMENT', child: Text('Assignment / Project')),
+                    DropdownMenuItem(value: 'EXAM', child: Text('Exam / Quiz / Test')),
+                    DropdownMenuItem(value: 'TASK', child: Text('Study Task / Revision')),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) setDlgState(() => type = val);
+                  },
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.event_available_rounded, size: 18),
+                  label: Text(DateFormat('MMM d, yyyy • h:mm a').format(dueDate)),
+                  onPressed: () async {
+                    final now = DateTime.now();
+                    final first = now.subtract(const Duration(days: 30));
+                    final last = now.add(const Duration(days: 365 * 2));
+                    final init = dueDate.isBefore(first) ? now : (dueDate.isAfter(last) ? now : dueDate);
+                    final pickedDate = await showDatePicker(
+                      context: ctx,
+                      initialDate: init,
+                      firstDate: first,
+                      lastDate: last,
+                    );
+                    if (pickedDate != null && ctx.mounted) {
+                      final pickedTime = await showTimePicker(
+                        context: ctx,
+                        initialTime: TimeOfDay.fromDateTime(dueDate),
+                      );
+                      setDlgState(() {
+                        dueDate = DateTime(
+                          pickedDate.year,
+                          pickedDate.month,
+                          pickedDate.day,
+                          pickedTime?.hour ?? dueDate.hour,
+                          pickedTime?.minute ?? dueDate.minute,
+                        );
+                      });
+                    }
+                  },
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.notifications_active_outlined, size: 16),
+                        label: Text(
+                          customReminderAt != null
+                              ? 'Alert: ${DateFormat('MMM d, h:mm a').format(customReminderAt!)}'
+                              : 'Custom Alert (Optional)',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        onPressed: () async {
+                          final now = DateTime.now();
+                          final base = customReminderAt ?? now.add(const Duration(minutes: 10));
+                          final pickedDate = await showDatePicker(
+                            context: ctx,
+                            initialDate: base.isBefore(now) ? now : base,
+                            firstDate: DateTime(now.year, now.month, now.day),
+                            lastDate: now.add(const Duration(days: 365 * 2)),
+                          );
+                          if (pickedDate == null || !ctx.mounted) return;
+                          final pickedTime = await showTimePicker(
+                            context: ctx,
+                            initialTime: TimeOfDay.fromDateTime(base),
+                          );
+                          if (pickedTime == null) return;
+                          setDlgState(() {
+                            customReminderAt = DateTime(
+                              pickedDate.year,
+                              pickedDate.month,
+                              pickedDate.day,
+                              pickedTime.hour,
+                              pickedTime.minute,
+                            );
+                          });
+                        },
+                      ),
+                    ),
+                    if (customReminderAt != null)
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        onPressed: () => setDlgState(() => customReminderAt = null),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () {
+                final title = titleCtrl.text.trim();
+                if (title.isNotEmpty) {
+                  final provider = Provider.of<AppProvider>(context, listen: false);
+                  final subMatch = subjects.where((s) => s.id == selectedSubId).firstOrNull;
+                  provider.editStudyItem(
+                    item.id,
+                    title: title,
+                    type: type,
+                    subjectId: subMatch?.id ?? item.subjectId,
+                    subjectName: subMatch?.name ?? item.subjectName,
+                    dueDate: dueDate,
+                    customReminderAt: customReminderAt,
+                    updateCustomReminder: true,
+                  );
+                  Navigator.pop(ctx);
+                }
+              },
+              child: const Text('Save'),
             ),
           ],
         ),

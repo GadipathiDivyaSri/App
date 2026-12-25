@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "142486024711",
+    "project_id": "wrindha-os-772f9",
+    "storage_bucket": "wrindha-os-772f9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:142486024711:android:73d3d7bbbd43b03dab30a2",
+        "android_client_info": {
+          "package_name": "com.wrindha.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCqg3Z-m5P2gxr0vmRoolt6lSuwIwhLmYE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

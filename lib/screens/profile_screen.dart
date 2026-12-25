@@ -9,6 +9,7 @@ import 'about_us_screen.dart';
 import 'terms_conditions_screen.dart';
 import 'auth_entry_screen.dart';
 import 'login_screen.dart';
+import 'notifications_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
   final VoidCallback? onNavigateToHome;
@@ -230,6 +231,17 @@ class ProfileScreen extends StatelessWidget {
             _buildMenuCard(
               context,
               items: [
+                _MenuItemData(
+                    icon: Icons.notifications_active_outlined,
+                    title: 'Notifications & Reminders',
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const NotificationsScreen(),
+                        ),
+                      );
+                    }),
                 _MenuItemData(
                     icon: Icons.info_outline_rounded,
                     title: 'About Us',

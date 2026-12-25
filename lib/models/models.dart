@@ -305,11 +305,11 @@ class Task {
         tag: json['tag']?.toString() ?? 'STUDY',
         dueDateLabel: json['dueDateLabel'] ?? json['due_date_label'] ?? 'Today',
         dueDate: json['dueDate'] != null
-            ? (DateTime.tryParse(json['dueDate'].toString()) ?? DateTime.now())
+            ? (DateTime.tryParse(json['dueDate'].toString())?.toLocal() ?? DateTime.now())
             : (json['due_date'] != null
-                ? (DateTime.tryParse(json['due_date'].toString()) ?? DateTime.now())
+                ? (DateTime.tryParse(json['due_date'].toString())?.toLocal() ?? DateTime.now())
                 : (json['due_at'] != null
-                    ? (DateTime.tryParse(json['due_at'].toString()) ?? DateTime.now())
+                    ? (DateTime.tryParse(json['due_at'].toString())?.toLocal() ?? DateTime.now())
                     : DateTime.now())),
         dueTime: json['dueTime'] ?? json['due_time'] ?? '05:00 PM',
         priority: json['priority'] != null ? (int.tryParse(json['priority'].toString()) ?? 1) : 1,
@@ -970,7 +970,7 @@ class StudyItem {
     final rawDue = json['dueDate'] ?? json['due_date'] ?? json['due_at'];
     DateTime parsedDue = DateTime.now().add(const Duration(days: 3));
     if (rawDue != null) {
-      parsedDue = DateTime.tryParse(rawDue.toString()) ?? parsedDue;
+      parsedDue = DateTime.tryParse(rawDue.toString())?.toLocal() ?? parsedDue;
     }
     final rawId = json['id']?.toString();
     final cleanId = (rawId != null && rawId.isNotEmpty && !rawId.startsWith('item_'))

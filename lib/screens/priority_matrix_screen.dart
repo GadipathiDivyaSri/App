@@ -8,7 +8,8 @@ import '../theme/app_theme.dart';
 import 'calendar_screen.dart';
 
 class PriorityMatrixScreen extends StatefulWidget {
-  const PriorityMatrixScreen({super.key});
+  final String? highlightTaskId;
+  const PriorityMatrixScreen({super.key, this.highlightTaskId});
 
   @override
   State<PriorityMatrixScreen> createState() => _PriorityMatrixScreenState();
@@ -703,8 +704,10 @@ class _PriorityMatrixScreenState extends State<PriorityMatrixScreen> {
         color: isDark ? const Color(0xFF1E1F2B) : Colors.white,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: isToday ? borderAccent.withOpacity(0.4) : Colors.transparent,
-          width: 1.2,
+          color: (widget.highlightTaskId != null && widget.highlightTaskId == task['id'])
+              ? const Color(0xFF0D5CE5)
+              : (isToday ? borderAccent.withOpacity(0.4) : Colors.transparent),
+          width: (widget.highlightTaskId != null && widget.highlightTaskId == task['id']) ? 2.0 : 1.2,
         ),
         boxShadow: [
           if (!isDark)

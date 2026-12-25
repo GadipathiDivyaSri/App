@@ -7,6 +7,8 @@ import '../services/api_service.dart';
 import '../services/auth_api_service.dart';
 import '../services/billing_service.dart';
 import '../services/feature_access_service.dart';
+import '../services/fcm_service.dart';
+import '../services/task_reminder_service.dart';
 import '../services/billing_service.dart';
 
 class AppProvider extends ChangeNotifier {
@@ -281,6 +283,7 @@ class AppProvider extends ChangeNotifier {
     _studyTopics = [];
     _journalEntries = [];
     _careerNodes = [];
+    await TaskReminderService().clearAllReminders();
     await ApiService.clearSession();
     await AuthApiService.clearSession();
     try {
@@ -474,6 +477,7 @@ class AppProvider extends ChangeNotifier {
     _deletedItemIds.add(id);
     for (var i in _studyItems.where((item) => item.subjectId == id)) {
       _deletedItemIds.add(i.id);
+      TaskReminderService().cancelStudyReminders(i.id);
     }
     final childUnits = _studyUnits.where((u) => u.subjectId == id || u.subjectId.toLowerCase() == id.toLowerCase()).toList();
     for (var u in childUnits) {
@@ -497,12 +501,50 @@ class AppProvider extends ChangeNotifier {
   List<StudyItem> _studyItems = [];
   List<StudyItem> get studyItems => _studyItems;
 
-  void addStudyItem(StudyItem item) {
+  void addStudyItem(StudyItem item, {DateTime? customReminderAt}) {
     _studyItems.add(item);
     _updateSubjectProgress(item.subjectId);
     _saveStudyItems();
+    TaskReminderService().scheduleStudyReminders(
+      item,
+      customReminderAt: customReminderAt,
+      updateCustomReminder: customReminderAt != null,
+    );
     notifyListeners();
     ApiService.createStudyItemOnBackend(item);
+  }
+
+  void editStudyItem(
+    String id, {
+    required String title,
+    required String type,
+    required String subjectId,
+    required String subjectName,
+    required DateTime dueDate,
+    DateTime? customReminderAt,
+    bool updateCustomReminder = false,
+  }) {
+    final idx = _studyItems.indexWhere((item) => item.id == id);
+    if (idx != -1) {
+      final oldSubjectId = _studyItems[idx].subjectId;
+      _studyItems[idx].title = title;
+      _studyItems[idx].type = type;
+      _studyItems[idx].subjectId = subjectId;
+      _studyItems[idx].subjectName = subjectName;
+      _studyItems[idx].dueDate = dueDate;
+      if (oldSubjectId != subjectId) {
+        _updateSubjectProgress(oldSubjectId);
+      }
+      _updateSubjectProgress(subjectId);
+      _saveStudyItems();
+      TaskReminderService().scheduleStudyReminders(
+        _studyItems[idx],
+        customReminderAt: customReminderAt,
+        updateCustomReminder: updateCustomReminder,
+      );
+      notifyListeners();
+      ApiService.updateStudyItemOnBackend(_studyItems[idx]);
+    }
   }
 
   void toggleStudyItem(String id) {
@@ -511,6 +553,11 @@ class AppProvider extends ChangeNotifier {
       _studyItems[idx].isCompleted = !_studyItems[idx].isCompleted;
       _updateSubjectProgress(_studyItems[idx].subjectId);
       _saveStudyItems();
+      if (_studyItems[idx].isCompleted) {
+        TaskReminderService().cancelStudyReminders(id, removeCustomReminder: false);
+      } else {
+        TaskReminderService().scheduleStudyReminders(_studyItems[idx]);
+      }
       notifyListeners();
       ApiService.updateStudyItemOnBackend(_studyItems[idx]);
     }
@@ -520,6 +567,7 @@ class AppProvider extends ChangeNotifier {
     final idx = _studyItems.indexWhere((item) => item.id == id);
     _deletedItemIds.add(id);
     _saveDeletedItemIds();
+    TaskReminderService().cancelStudyReminders(id);
     if (idx != -1) {
       final subId = _studyItems[idx].subjectId;
       _studyItems.removeAt(idx);
@@ -938,6 +986,7 @@ class AppProvider extends ChangeNotifier {
     for (final t in overdue) {
       t.dueDateLabel = 'Tomorrow';
       t.dueDate = DateTime.now().add(const Duration(days: 1));
+      TaskReminderService().scheduleTaskReminders(t, entityType: ReminderModule.todo);
       ApiService.createTaskOnBackend(t);
     }
     _saveTasks();
@@ -1079,6 +1128,8 @@ class AppProvider extends ChangeNotifier {
     String type, [
     DateTime? startTime,
     DateTime? endTime,
+    DateTime? customReminderAt,
+    bool updateCustomReminder = false,
   ]) {
     final index = _calendarEvents.indexWhere((e) => e.id == id);
     if (index != -1) {
@@ -1095,6 +1146,11 @@ class AppProvider extends ChangeNotifier {
         updatedAt: DateTime.now(),
       );
       _saveEvents();
+      TaskReminderService().scheduleEventReminders(
+        _calendarEvents[index],
+        customReminderAt: customReminderAt,
+        updateCustomReminder: updateCustomReminder,
+      );
       notifyListeners();
       ApiService.updateCalendarEventOnBackend(_calendarEvents[index]);
     }
@@ -1178,6 +1234,7 @@ class AppProvider extends ChangeNotifier {
     );
     _isLoggedIn = false;
 
+    await TaskReminderService().clearAllReminders();
     notifyListeners();
     return result;
   }
@@ -1395,6 +1452,10 @@ class AppProvider extends ChangeNotifier {
 
       _isInitialized = true;
       notifyListeners();
+
+      // Reconcile local deadline reminders & drain background FCM alerts safely
+      reconcileAllReminders();
+      drainQueuedBackgroundNotifications();
 
       // Pre-fetch Google Play Billing products silently in background on app boot
       BillingService().queryProducts();
@@ -1684,7 +1745,7 @@ class AppProvider extends ChangeNotifier {
   // ---------------------------------------------------------------------------
   // 1. To-Do List Operations (User Entered Only)
   // ---------------------------------------------------------------------------
-  void addTodoTask(String title, String category, String dueDateLabel, {int priority = 1, DateTime? dueDate, String? dueTime, String? id}) {
+  void addTodoTask(String title, String category, String dueDateLabel, {int priority = 1, DateTime? dueDate, String? dueTime, String? id, DateTime? customReminderAt}) {
     final newTask = Task(
       id: id ?? generateUuidV4(),
       title: title,
@@ -1698,16 +1759,22 @@ class AppProvider extends ChangeNotifier {
     _saveDeletedItemIds();
     _todoTasks.add(newTask);
     _saveTodoTasks();
+    TaskReminderService().scheduleTaskReminders(
+      newTask,
+      entityType: ReminderModule.todo,
+      customReminderAt: customReminderAt,
+      updateCustomReminder: customReminderAt != null,
+    );
     _recalculateMetrics();
     notifyListeners();
     ApiService.createTaskOnBackend(newTask);
   }
 
-  void addTask(String title, String category, String dueDateLabel, {int priority = 1, DateTime? dueDate, String? dueTime, String? id}) {
-    addTodoTask(title, category, dueDateLabel, priority: priority, dueDate: dueDate, dueTime: dueTime, id: id);
+  void addTask(String title, String category, String dueDateLabel, {int priority = 1, DateTime? dueDate, String? dueTime, String? id, DateTime? customReminderAt}) {
+    addTodoTask(title, category, dueDateLabel, priority: priority, dueDate: dueDate, dueTime: dueTime, id: id, customReminderAt: customReminderAt);
   }
 
-  void editTodoTask(String taskId, String newTitle, int priority, String category, {DateTime? dueDate, String? dueTime, String? dueDateLabel}) {
+  void editTodoTask(String taskId, String newTitle, int priority, String category, {DateTime? dueDate, String? dueTime, String? dueDateLabel, DateTime? customReminderAt, bool updateCustomReminder = false}) {
     final index = _todoTasks.indexWhere((t) => t.id == taskId);
     if (index != -1) {
       _todoTasks[index].title = newTitle;
@@ -1717,13 +1784,19 @@ class AppProvider extends ChangeNotifier {
       if (dueTime != null) _todoTasks[index].dueTime = dueTime;
       if (dueDateLabel != null) _todoTasks[index].dueDateLabel = dueDateLabel;
       _saveTodoTasks();
+      TaskReminderService().scheduleTaskReminders(
+        _todoTasks[index],
+        entityType: ReminderModule.todo,
+        customReminderAt: customReminderAt,
+        updateCustomReminder: updateCustomReminder,
+      );
       notifyListeners();
       ApiService.updateTaskOnBackend(_todoTasks[index]);
     }
   }
 
-  void editTask(String taskId, String newTitle, int priority, String category, {DateTime? dueDate, String? dueTime, String? dueDateLabel}) {
-    editTodoTask(taskId, newTitle, priority, category, dueDate: dueDate, dueTime: dueTime, dueDateLabel: dueDateLabel);
+  void editTask(String taskId, String newTitle, int priority, String category, {DateTime? dueDate, String? dueTime, String? dueDateLabel, DateTime? customReminderAt, bool updateCustomReminder = false}) {
+    editTodoTask(taskId, newTitle, priority, category, dueDate: dueDate, dueTime: dueTime, dueDateLabel: dueDateLabel, customReminderAt: customReminderAt, updateCustomReminder: updateCustomReminder);
   }
 
   void toggleTodoTaskCompletion(String taskId) {
@@ -1738,6 +1811,11 @@ class AppProvider extends ChangeNotifier {
         _todoTasks[index].dueDateLabel = 'Today';
       }
       _saveTodoTasks();
+      if (_todoTasks[index].isCompleted) {
+        TaskReminderService().cancelTaskReminders(taskId, entityType: ReminderModule.todo, removeCustomReminder: false);
+      } else {
+        TaskReminderService().scheduleTaskReminders(_todoTasks[index], entityType: ReminderModule.todo);
+      }
       _recalculateMetrics();
       notifyListeners();
       ApiService.updateTaskOnBackend(_todoTasks[index]);
@@ -1757,6 +1835,7 @@ class AppProvider extends ChangeNotifier {
     _deletedItemIds.add(taskId);
     _saveDeletedItemIds();
     _todoTasks.removeWhere((t) => t.id == taskId);
+    TaskReminderService().cancelTaskReminders(taskId, entityType: ReminderModule.todo);
     _saveTodoTasks();
     _recalculateMetrics();
     notifyListeners();
@@ -1799,6 +1878,7 @@ class AppProvider extends ChangeNotifier {
     _saveDeletedItemIds();
     _organizeTasks.add(newTask);
     _saveOrganizeTasks();
+    TaskReminderService().scheduleTaskReminders(newTask, entityType: 'organize_matrix');
     notifyListeners();
     ApiService.createTaskOnBackend(newTask);
   }
@@ -1815,6 +1895,11 @@ class AppProvider extends ChangeNotifier {
         _organizeTasks[index].dueDateLabel = 'Today';
       }
       _saveOrganizeTasks();
+      if (_organizeTasks[index].isCompleted) {
+        TaskReminderService().cancelTaskReminders(taskId, entityType: ReminderModule.organizeMatrix, removeCustomReminder: false);
+      } else {
+        TaskReminderService().scheduleTaskReminders(_organizeTasks[index], entityType: ReminderModule.organizeMatrix);
+      }
       notifyListeners();
       ApiService.updateTaskOnBackend(_organizeTasks[index]);
     }
@@ -1829,6 +1914,7 @@ class AppProvider extends ChangeNotifier {
     _deletedItemIds.add(taskId);
     _saveDeletedItemIds();
     _organizeTasks.removeWhere((t) => t.id == taskId);
+    TaskReminderService().cancelTaskReminders(taskId, entityType: ReminderModule.organizeMatrix);
     _saveOrganizeTasks();
     notifyListeners();
     await ApiService.deleteTaskOnBackend(taskId, taskTitle: title);
@@ -1870,6 +1956,7 @@ class AppProvider extends ChangeNotifier {
     _saveDeletedItemIds();
     _priorityMatrixTasks.add(newTask);
     _savePriorityMatrixTasks();
+    TaskReminderService().scheduleTaskReminders(newTask, entityType: 'priority_matrix');
     notifyListeners();
     ApiService.createTaskOnBackend(newTask);
   }
@@ -1890,6 +1977,7 @@ class AppProvider extends ChangeNotifier {
       if (dueDate != null) _priorityMatrixTasks[index].dueDate = dueDate;
       if (dueTime != null) _priorityMatrixTasks[index].dueTime = dueTime;
       _savePriorityMatrixTasks();
+      TaskReminderService().scheduleTaskReminders(_priorityMatrixTasks[index], entityType: 'priority_matrix');
       notifyListeners();
       ApiService.updateTaskOnBackend(_priorityMatrixTasks[index]);
     }
@@ -1907,6 +1995,11 @@ class AppProvider extends ChangeNotifier {
         _priorityMatrixTasks[index].dueDateLabel = 'Today';
       }
       _savePriorityMatrixTasks();
+      if (_priorityMatrixTasks[index].isCompleted) {
+        TaskReminderService().cancelTaskReminders(taskId, entityType: ReminderModule.priorityMatrix, removeCustomReminder: false);
+      } else {
+        TaskReminderService().scheduleTaskReminders(_priorityMatrixTasks[index], entityType: ReminderModule.priorityMatrix);
+      }
       notifyListeners();
       ApiService.updateTaskOnBackend(_priorityMatrixTasks[index]);
     }
@@ -1921,6 +2014,7 @@ class AppProvider extends ChangeNotifier {
     _deletedItemIds.add(taskId);
     _saveDeletedItemIds();
     _priorityMatrixTasks.removeWhere((t) => t.id == taskId);
+    TaskReminderService().cancelTaskReminders(taskId, entityType: ReminderModule.priorityMatrix);
     _savePriorityMatrixTasks();
     notifyListeners();
     await ApiService.deleteTaskOnBackend(taskId, taskTitle: title);
@@ -1930,6 +2024,7 @@ class AppProvider extends ChangeNotifier {
     final completed = _priorityMatrixTasks.where((t) => t.isCompleted).toList();
     for (var t in completed) {
       _deletedItemIds.add(t.id);
+      TaskReminderService().cancelTaskReminders(t.id, entityType: ReminderModule.priorityMatrix);
     }
     _saveDeletedItemIds();
     _priorityMatrixTasks.removeWhere((t) => t.isCompleted);
@@ -1942,6 +2037,7 @@ class AppProvider extends ChangeNotifier {
     final tasksToDelete = List<Task>.from(_todoTasks);
     for (var t in tasksToDelete) {
       _deletedItemIds.add(t.id);
+      TaskReminderService().cancelTaskReminders(t.id);
     }
     _saveDeletedItemIds();
     _todoTasks.clear();
@@ -1955,6 +2051,7 @@ class AppProvider extends ChangeNotifier {
     final tasksToDelete = List<Task>.from(_organizeTasks);
     for (var t in tasksToDelete) {
       _deletedItemIds.add(t.id);
+      TaskReminderService().cancelTaskReminders(t.id, entityType: ReminderModule.organizeMatrix);
     }
     _saveDeletedItemIds();
     _organizeTasks.clear();
@@ -1967,6 +2064,7 @@ class AppProvider extends ChangeNotifier {
     final tasksToDelete = List<Task>.from(_priorityMatrixTasks);
     for (var t in tasksToDelete) {
       _deletedItemIds.add(t.id);
+      TaskReminderService().cancelTaskReminders(t.id, entityType: ReminderModule.priorityMatrix);
     }
     _saveDeletedItemIds();
     _priorityMatrixTasks.clear();
@@ -1999,8 +2097,9 @@ class AppProvider extends ChangeNotifier {
     TimeOfDay startTime,
     TimeOfDay endTime,
     String location,
-    String type,
-  ) {
+    String type, {
+    DateTime? customReminderAt,
+  }) {
     final startDT = DateTime(
       date.year,
       date.month,
@@ -2032,6 +2131,11 @@ class AppProvider extends ChangeNotifier {
     _saveDeletedItemIds();
     _calendarEvents.add(newEvent);
     _saveEvents();
+    TaskReminderService().scheduleEventReminders(
+      newEvent,
+      customReminderAt: customReminderAt,
+      updateCustomReminder: customReminderAt != null,
+    );
     notifyListeners();
     ApiService.createCalendarEventOnBackend(newEvent);
   }
@@ -2042,6 +2146,11 @@ class AppProvider extends ChangeNotifier {
       _calendarEvents[index].isCompleted = !_calendarEvents[index].isCompleted;
       _calendarEvents[index].updatedAt = DateTime.now();
       _saveEvents();
+      if (_calendarEvents[index].isCompleted) {
+        TaskReminderService().cancelEventReminders(eventId, removeCustomReminder: false);
+      } else {
+        TaskReminderService().scheduleEventReminders(_calendarEvents[index]);
+      }
       _recalculateMetrics();
       notifyListeners();
       ApiService.updateCalendarEventOnBackend(_calendarEvents[index]);
@@ -2057,6 +2166,7 @@ class AppProvider extends ChangeNotifier {
     _deletedItemIds.add(eventId);
     _saveDeletedItemIds();
     _calendarEvents.removeWhere((e) => e.id == eventId);
+    TaskReminderService().cancelEventReminders(eventId);
     _saveEvents();
     notifyListeners();
     await ApiService.deleteCalendarEventOnBackend(eventId, eventTitle: title);
@@ -2088,6 +2198,114 @@ class AppProvider extends ChangeNotifier {
     _notifications.clear();
     _saveNotifications();
     notifyListeners();
+  }
+
+  int _moduleColorHex(String module) {
+    switch (module) {
+      case ReminderModule.studies:
+        return 0xFFDCA432;
+      case ReminderModule.priorityMatrix:
+        return 0xFFD25B67;
+      case ReminderModule.calendar:
+        return 0xFF9369BE;
+      case ReminderModule.organizeMatrix:
+        return 0xFF10B981;
+      default:
+        return 0xFF0D5CE5;
+    }
+  }
+
+  void ingestRemoteNotification({
+    String? id,
+    required String title,
+    required String body,
+    String header = 'Alert',
+    String category = 'FCM',
+    int colorHex = 0xFF0D5CE5,
+    DateTime? timestamp,
+  }) {
+    final cleanId = (id != null && id.isNotEmpty)
+        ? id
+        : 'fcm_${DateTime.now().millisecondsSinceEpoch}_${_notifications.length}';
+    if (_notifications.any((n) => n.id == cleanId)) return;
+    _notifications.insert(
+      0,
+      AppNotification(
+        id: cleanId,
+        title: title,
+        header: header,
+        message: body,
+        timestamp: timestamp ?? DateTime.now(),
+        category: category,
+        colorHex: colorHex,
+      ),
+    );
+    _saveNotifications();
+    notifyListeners();
+  }
+
+  Future<void> drainQueuedBackgroundNotifications() async {
+    bool changed = false;
+
+    // 1. Drain background/terminated FCM push messages
+    final queued = await FCMService().consumeQueuedBackgroundMessages();
+    for (final item in queued.reversed) {
+      final id = item['id']?.toString() ??
+          'fcm_${DateTime.now().millisecondsSinceEpoch}_${_notifications.length}';
+      if (_notifications.any((n) => n.id == id)) continue;
+      _notifications.insert(
+        0,
+        AppNotification(
+          id: id,
+          title: item['title']?.toString() ?? 'WRINDHA OS',
+          header: 'Alert',
+          message: item['body']?.toString() ?? '',
+          timestamp: DateTime.tryParse(item['timestamp']?.toString() ?? '') ??
+              DateTime.now(),
+          category: 'FCM',
+          colorHex: 0xFF0D5CE5,
+        ),
+      );
+      changed = true;
+    }
+
+    // 2. Drain fired local scheduled reminders into in-app Notifications tab
+    final firedReminders = await TaskReminderService().consumeFiredReminders();
+    for (final r in firedReminders) {
+      final id = 'fired_${r.notificationId}_${r.triggerAt.millisecondsSinceEpoch}';
+      if (_notifications.any((n) => n.id == id)) continue;
+      _notifications.insert(
+        0,
+        AppNotification(
+          id: id,
+          title: r.title,
+          header: 'Reminder',
+          message: r.description.isNotEmpty
+              ? r.description
+              : '${ReminderModule.displayName(r.module)} reminder (${r.offsetLabel}).',
+          timestamp: r.triggerAt,
+          category: 'REMINDER',
+          colorHex: _moduleColorHex(r.module),
+        ),
+      );
+      changed = true;
+    }
+
+    if (changed) {
+      _notifications.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      await _saveNotifications();
+      notifyListeners();
+    }
+  }
+
+  Future<void> reconcileAllReminders() async {
+    await TaskReminderService().reconcileAllReminders(
+      todoTasks: _todoTasks,
+      organizeTasks: _organizeTasks,
+      priorityMatrixTasks: _priorityMatrixTasks,
+      studyItems: _studyItems,
+      calendarEvents: _calendarEvents,
+    );
   }
 
   void updateUserName(String newName) {
@@ -2466,6 +2684,7 @@ class AppProvider extends ChangeNotifier {
       };
       _todoTasks = todoMap.values.toList();
       _saveTodoTasks();
+      reconcileAllReminders();
       _recalculateMetrics();
       notifyListeners();
       debugPrint('[AppProvider] Tasks successfully synchronized with Supabase source of truth');
@@ -2608,6 +2827,9 @@ class AppProvider extends ChangeNotifier {
         final local = itemMap[ri.id];
         if (local != null) {
           local.isCompleted = ri.isCompleted;
+          if (ri.title.isNotEmpty) local.title = ri.title;
+          if (ri.type.isNotEmpty) local.type = ri.type;
+          local.dueDate = ri.dueDate;
           if (ri.subjectName != 'Subject' && ri.subjectName.isNotEmpty) {
             local.subjectName = ri.subjectName;
           }
@@ -2619,6 +2841,7 @@ class AppProvider extends ChangeNotifier {
       _studyItems = itemMap.values.where((i) => !_deletedItemIds.contains(i.id)).toList();
       recalculateAllSubjectProgress();
       _saveStudyItems();
+      reconcileAllReminders();
       notifyListeners();
     } catch (e) {
       debugPrint('[AppProvider] syncStudyItemsFromCloud error: $e');
@@ -2752,6 +2975,7 @@ class AppProvider extends ChangeNotifier {
       }
       _calendarEvents = evtMap.values.where((e) => !_deletedItemIds.contains(e.id)).toList();
       _saveEvents();
+      reconcileAllReminders();
       notifyListeners();
     } catch (e) {
       debugPrint('[AppProvider] syncCalendarEventsFromCloud error: $e');
