@@ -3,17 +3,9 @@ const path = require('path');
 const { createClient } = require(path.join(__dirname, '../backend/node_modules/@supabase/supabase-js'));
 
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://hkeyywopbkmlclsealbz.supabase.co';
-const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhrZXl5d29wYmttbGNsc2VhbGJ6Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc0MTEzNTIxOCwiZXhwIjoyMDU2NzExMjE4fQ.D6kGkGg6f8Z2c3-9Z9_Z_Z_Z_Z_Z_Z_Z';
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
-// Read from backend/db_manager.js or env if available
-const dbManagerPath = path.join(__dirname, '../backend/db_manager.js');
 let serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-if (!serviceKey && fs.existsSync(dbManagerPath)) {
-  const content = fs.readFileSync(dbManagerPath, 'utf8');
-  const match = content.match(/SUPABASE_SERVICE_ROLE_KEY\s*=\s*['"]([^'"]+)['"]/);
-  if (match) serviceKey = match[1];
-}
 
 if (!serviceKey) {
   const envPath = path.join(__dirname, '../backend/.env');
@@ -26,7 +18,12 @@ if (!serviceKey) {
 
 console.log('[SUPABASE UPLOAD] Service Key Found:', !!serviceKey);
 
-const supabase = createClient(SUPABASE_URL, serviceKey || SUPABASE_SERVICE_ROLE_KEY, {
+const resolvedServiceKey = serviceKey || SUPABASE_SERVICE_ROLE_KEY;
+if (!resolvedServiceKey) {
+  console.error('Error: SUPABASE_SERVICE_ROLE_KEY environment variable is required.');
+  process.exit(1);
+}
+const supabase = createClient(SUPABASE_URL, resolvedServiceKey, {
   auth: { persistSession: false },
 });
 

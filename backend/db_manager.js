@@ -3,7 +3,7 @@ const { Client } = require('pg');
 const { supabase, isConfigured: isSupabaseConfigured } = require('./supabase_client');
 
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://hkeyywopbkmlclsealbz.supabase.co';
-const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhrZXl5d29wYmttbGNsc2VhbGJ6Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc4ODI3MTIxOSwiZXhwIjoyMTAzODQ3MjE5fQ.rAJQONxcr0PgCT-59ZfsjoyojY4-_g5aTaH2zwIntAg';
+const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_KEY || '';
 
 // -----------------------------------------------------------------------------
 // 1. CRYPTOGRAPHIC SECURITY HELPERS & UUID GENERATOR
@@ -321,12 +321,7 @@ class DatabaseManager {
   }
 
   static async ensureDeletedAccountsTable() {
-    const urls = [
-      process.env.DATABASE_URL,
-      'postgresql://postgres.hkeyywopbkmlclsealbz:yb8J3XQGAcuh2SXc@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres',
-      'postgresql://postgres.hkeyywopbkmlclsealbz:yb8J3XQGAcuh2SXc@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres',
-      'postgresql://postgres:yb8J3XQGAcuh2SXc@db.hkeyywopbkmlclsealbz.supabase.co:5432/postgres',
-    ].filter(Boolean);
+    const urls = [process.env.DATABASE_URL].filter(Boolean);
 
     for (const dbUrl of urls) {
       try {

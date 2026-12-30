@@ -7,3 +7,9 @@ build/
 android/.gradle/
 *.aab
 *.apk
+
+# Local environment files (set in Vercel Dashboard instead)
+.env
+.env.*
+backend/.env
+backend/.env.*

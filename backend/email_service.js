@@ -8,7 +8,7 @@ const https = require('https');
 async function sendEmailOtp({ email, otpCode, type = 'Verification' }) {
   console.log(`[EMAIL DISPATCHER] [${type}] Target: ${email} | Code: [${otpCode}] | From: noreply@wrindhaos.in`);
 
-  const authkey = process.env.MSG91_AUTH_KEY || '563368AbE6Nls32x6a9703baP1';
+  const authkey = process.env.MSG91_AUTH_KEY || '';
   const domain = process.env.EMAIL_DOMAIN || 'wrindhaos.in';
   const fromEmail = process.env.EMAIL_FROM_ADDRESS || 'noreply@wrindhaos.in';
   const templateId = process.env.MSG91_OTP_TEMPLATE_ID || 'global_otp';

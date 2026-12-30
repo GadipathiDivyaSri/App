@@ -2,7 +2,11 @@ const fs = require('fs');
 const path = require('path');
 const { Client } = require(path.join(__dirname, '../backend/node_modules/pg'));
 
-const connectionString = 'postgresql://postgres:yb8J3XQGAcuh2SXc@db.hkeyywopbkmlclsealbz.supabase.co:5432/postgres';
+const connectionString = process.env.DATABASE_URL;
+if (!connectionString) {
+  console.error('Error: DATABASE_URL environment variable is required.');
+  process.exit(1);
+}
 
 async function deploySchema() {
   console.log('==================================================');
