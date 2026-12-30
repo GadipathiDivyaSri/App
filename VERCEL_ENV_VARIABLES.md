@@ -10,23 +10,23 @@ This document contains the exact environment variables and step-by-step instruct
 | :--- | :--- | :--- |
 | `NODE_ENV` | Environment mode | `production` |
 | `SUPABASE_URL` | Supabase PostgreSQL API Endpoint | `https://hkeyywopbkmlclsealbz.supabase.co` |
-| `SUPABASE_KEY` | Supabase Service Role Key | `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhrZXl5d29wYmttbGNsc2VhbGJ6Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc4ODI3MTIxOSwiZXhwIjoyMTAzODQ3MjE5fQ.rAJQONxcr0PgCT-59ZfsjoyojY4-_g5aTaH2zwIntAg` |
-| `SUPABASE_ANON_KEY` | Supabase Anonymous Client Key | `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhrZXl5d29wYmttbGNsc2VhbGJ6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODgyNzEyMTksImV4cCI6MjEwMzg0NzIxOX0.axTZ1vLqZhquSfDhDXwIg4Sf2nioT8ZFjve39gr9QmY` |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase Master Key | `eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhrZXl5d29wYmttbGNsc2VhbGJ6Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc4ODI3MTIxOSwiZXhwIjoyMTAzODQ3MjE5fQ.rAJQONxcr0PgCT-59ZfsjoyojY4-_g5aTaH2zwIntAg` |
-| `DATABASE_URL` | Supabase Postgres Direct Connection | `postgresql://postgres:yb8J3XQGAcuh2SXc@db.hkeyywopbkmlclsealbz.supabase.co:5432/postgres` |
-| `JWT_SECRET` | Production JWT Signature Secret | `wrindhaos_prod_secret_key_2026_super_secure` |
+| `SUPABASE_KEY` | Supabase Service Role Key | `<SET_IN_VERCEL_SUPABASE_SERVICE_ROLE_KEY>` |
+| `SUPABASE_ANON_KEY` | Supabase Anonymous Client Key | `<SET_IN_VERCEL_SUPABASE_ANON_KEY>` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase Master Key | `<SET_IN_VERCEL_SUPABASE_SERVICE_ROLE_KEY>` |
+| `DATABASE_URL` | Supabase Postgres Direct Connection | `postgresql://postgres:<YOUR_DB_PASSWORD>@db.<YOUR_PROJECT_REF>.supabase.co:5432/postgres` |
+| `JWT_SECRET` | Production JWT Signature Secret | `<GENERATE_32_BYTE_RANDOM_SECRET>` |
 | `JWT_EXPIRES_IN` | Session Token Validity Duration | `30d` |
 | `EMAIL_PROVIDER` | Email Dispatch Provider | `msg91` |
 | `EMAIL_FROM_ADDRESS` | Sender Email Address | `noreply@wrindhaos.in` |
 | `EMAIL_FROM_NAME` | Sender Display Name | `WrindhaOS` |
 | `EMAIL_DOMAIN` | Email Domain Name | `wrindhaos.in` |
 | `EMAIL_SENDER` | Sender Email Identifier | `noreply@wrindhaos.in` |
-| `MSG91_AUTH_KEY` | MSG91 Live Authentication Key | `563368AbE6Nls32x6a9703baP1` |
+| `MSG91_AUTH_KEY` | MSG91 Live Authentication Key | `<SET_IN_VERCEL_MSG91_AUTH_KEY>` |
 | `MSG91_WIDGET_ID` | MSG91 OTP Widget Identifier | `36687761466f383937303733` |
 | `MSG91_OTP_TEMPLATE_ID` | MSG91 Template Identifier | `global_otp` |
 | `GOOGLE_PLAY_PACKAGE_NAME` | App package name registered in Play Console | `com.wrindhaos.app` |
 | `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL` | Service account email for Android Publisher API | `<svc>@<project>.iam.gserviceaccount.com` |
-| `GOOGLE_PLAY_PRIVATE_KEY` | Service account private key (keep `\n` escapes) | `-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n` |
+| `GOOGLE_PLAY_PRIVATE_KEY` | Service account private key (keep `\n` escapes) | `<SET_IN_VERCEL_GOOGLE_PLAY_PRIVATE_KEY>` |
 
 > **⚠️ REQUIRED for payments:** Without `GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL` and
 > `GOOGLE_PLAY_PRIVATE_KEY`, the backend CANNOT verify purchases and will return
@@ -42,23 +42,23 @@ Use this block to copy and paste all variables into Vercel's Environment Variabl
 ```env
 NODE_ENV=production
 SUPABASE_URL=https://hkeyywopbkmlclsealbz.supabase.co
-SUPABASE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhrZXl5d29wYmttbGNsc2VhbGJ6Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc4ODI3MTIxOSwiZXhwIjoyMTAzODQ3MjE5fQ.rAJQONxcr0PgCT-59ZfsjoyojY4-_g5aTaH2zwIntAg
-SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhrZXl5d29wYmttbGNsc2VhbGJ6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODgyNzEyMTksImV4cCI6MjEwMzg0NzIxOX0.axTZ1vLqZhquSfDhDXwIg4Sf2nioT8ZFjve39gr9QmY
-SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhrZXl5d29wYmttbGNsc2VhbGJ6Iiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc4ODI3MTIxOSwiZXhwIjoyMTAzODQ3MjE5fQ.rAJQONxcr0PgCT-59ZfsjoyojY4-_g5aTaH2zwIntAg
-DATABASE_URL=postgresql://postgres:yb8J3XQGAcuh2SXc@db.hkeyywopbkmlclsealbz.supabase.co:5432/postgres
-JWT_SECRET=wrindhaos_prod_secret_key_2026_super_secure
+SUPABASE_KEY=<SET_IN_VERCEL_SUPABASE_SERVICE_ROLE_KEY>
+SUPABASE_ANON_KEY=<SET_IN_VERCEL_SUPABASE_ANON_KEY>
+SUPABASE_SERVICE_ROLE_KEY=<SET_IN_VERCEL_SUPABASE_SERVICE_ROLE_KEY>
+DATABASE_URL=postgresql://postgres:<YOUR_DB_PASSWORD>@db.<YOUR_PROJECT_REF>.supabase.co:5432/postgres
+JWT_SECRET=<GENERATE_32_BYTE_RANDOM_SECRET>
 JWT_EXPIRES_IN=30d
 EMAIL_PROVIDER=msg91
 EMAIL_FROM_ADDRESS=noreply@wrindhaos.in
 EMAIL_FROM_NAME=WrindhaOS
 EMAIL_DOMAIN=wrindhaos.in
 EMAIL_SENDER=noreply@wrindhaos.in
-MSG91_AUTH_KEY=563368AbE6Nls32x6a9703baP1
+MSG91_AUTH_KEY=<SET_IN_VERCEL_MSG91_AUTH_KEY>
 MSG91_WIDGET_ID=36687761466f383937303733
 MSG91_OTP_TEMPLATE_ID=global_otp
 GOOGLE_PLAY_PACKAGE_NAME=com.wrindhaos.app
 GOOGLE_PLAY_SERVICE_ACCOUNT_EMAIL=your-service-account@your-project.iam.gserviceaccount.com
-GOOGLE_PLAY_PRIVATE_KEY=-----BEGIN PRIVATE KEY-----\nYOUR_KEY_BODY\n-----END PRIVATE KEY-----\n
+GOOGLE_PLAY_PRIVATE_KEY=<SET_IN_VERCEL_GOOGLE_PLAY_PRIVATE_KEY>
 ```
 
 ---
